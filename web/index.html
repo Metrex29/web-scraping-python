@@ -1,0 +1,924 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Web scraping con Python</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+  :root {
+    --fondo: #E9EEEB;
+    --hoja: #F8FAF9;
+    --tinta: #10192B;
+    --gris: #4B5768;
+    --linea: #CBD5D0;
+    --cobalto: #2442C7;
+    --cobalto-osc: #1A31A0;
+    --marca: #FFE27A;
+    --bien: #1D7A4A;
+    --bien-fondo: #E3F2E9;
+    --mal: #B42318;
+    --consola: #121B2C;
+    --sans: 'IBM Plex Sans', 'Segoe UI', Arial, sans-serif;
+    --mono: 'IBM Plex Mono', Consolas, 'Courier New', monospace;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--fondo); color: var(--tinta); font: 17px/1.55 var(--sans); }
+  button, input, select { font: inherit; }
+  :focus-visible { outline: 3px solid var(--cobalto); outline-offset: 2px; }
+
+  /* Cabecera y mapa de fases */
+  .cabecera { display: flex; align-items: center; gap: 24px; padding: 16px 32px; border-bottom: 1px solid var(--linea); background: var(--hoja); }
+  .cabecera h1 { font-size: 20px; margin: 0; font-weight: 600; letter-spacing: -0.2px; }
+  .progreso { margin-left: auto; display: flex; align-items: center; gap: 14px; font: 14px var(--mono); color: var(--gris); }
+  .barra-progreso { width: 180px; height: 8px; border-radius: 4px; background: var(--linea); overflow: hidden; }
+  .barra-progreso span { display: block; height: 100%; width: 0; background: var(--bien); transition: width 400ms ease; }
+
+  .mapa { list-style: none; margin: 0; padding: 12px 32px; display: flex; gap: 8px; background: var(--hoja); border-bottom: 1px solid var(--linea); overflow-x: auto; }
+  .mapa li { flex: 1 1 0; min-width: 150px; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 10px; color: var(--gris); }
+  .mapa b { display: block; font-size: 15px; line-height: 1.25; color: inherit; }
+  .mapa small { display: block; font-size: 13px; line-height: 1.25; }
+  .mapa li.actual { background: var(--cobalto); color: #fff; }
+  .mapa li.actual .num { border-color: #fff; }
+  .mapa li.hecha { color: var(--bien); }
+  .mapa li.hecha .num { background: var(--bien); border-color: var(--bien); color: #fff; }
+  .num { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font: 500 13px var(--mono); border: 1.5px solid currentColor; }
+
+  .marco { display: grid; grid-template-columns: 300px minmax(0, 1fr); min-height: calc(100vh - 130px); }
+
+  /* Lista de pasos */
+  .lista { padding: 20px 16px 40px 24px; border-right: 1px solid var(--linea); }
+  .lista h2 { font-size: 13px; font-weight: 600; color: var(--gris); margin: 20px 8px 6px; }
+  .lista h2:first-child { margin-top: 0; }
+  .lista ol { list-style: none; margin: 0; padding: 0; }
+  .lista li button { width: 100%; display: flex; align-items: center; gap: 12px; padding: 7px 8px; border: 0; border-radius: 8px; background: none; color: var(--tinta); text-align: left; cursor: pointer; }
+  .lista li button:hover:not(:disabled) { background: #DDE5E1; }
+  .lista li button:disabled { color: #8A95A3; cursor: not-allowed; }
+  .lista li button[aria-current="step"] { background: var(--hoja); box-shadow: inset 0 0 0 1px var(--linea); font-weight: 600; }
+  .lista small { display: block; font: 12px var(--mono); color: var(--gris); font-weight: 400; }
+  .lista .hecho .num { background: var(--bien); border-color: var(--bien); color: #fff; }
+  .reiniciar { margin: 28px 8px 0; background: none; border: 0; color: var(--gris); text-decoration: underline; cursor: pointer; font-size: 14px; padding: 0; }
+
+  /* Paso actual */
+  .paso { padding: 28px 48px 72px; max-width: 1100px; }
+  .direccion { display: flex; align-items: center; gap: 14px; background: var(--hoja); border: 1px solid var(--linea); border-radius: 999px; padding: 11px 22px; font: 500 18px var(--mono); }
+  .direccion .punto { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--linea); }
+  .direccion.activa .punto { background: var(--cobalto); animation: latido 900ms ease-in-out infinite alternate; }
+  .direccion .url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .direccion .url mark { background: var(--marca); color: var(--tinta); padding: 0 2px; border-radius: 3px; }
+  @keyframes latido { to { opacity: .25; } }
+
+  .meta { margin: 28px 0 4px; font: 500 14px var(--mono); color: var(--cobalto); }
+  .paso h2.titulo { font-size: 38px; line-height: 1.15; margin: 0 0 16px; letter-spacing: -0.8px; outline: none; }
+  .explica { margin: 0 0 8px; }
+  .explica div { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 16px; padding: 12px 0; border-top: 1px solid var(--linea); }
+  .explica dt { font-weight: 600; font-size: 15px; color: var(--cobalto); padding-top: 2px; }
+  .explica dd { margin: 0; font-size: 18px; max-width: 70ch; }
+
+  .zona { margin-top: 20px; display: grid; gap: 18px; }
+  .etiqueta-zona { margin: 0; font-size: 15px; font-weight: 600; color: var(--gris); }
+
+  pre { margin: 0; font: 15px/1.6 var(--mono); white-space: pre-wrap; word-break: break-word; }
+  .codigo { background: var(--consola); color: #E4E9F2; padding: 18px 22px; border-radius: 12px; }
+  .html-libro { max-height: 260px; overflow: auto; }
+
+  .acciones { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  .boton { border: 0; border-radius: 10px; padding: 12px 22px; font-weight: 600; cursor: pointer; }
+  .principal { background: var(--cobalto); color: #fff; }
+  .principal:hover:not(:disabled) { background: var(--cobalto-osc); }
+  .secundario { background: var(--hoja); color: var(--tinta); box-shadow: inset 0 0 0 1.5px var(--tinta); }
+  .boton:disabled { opacity: .45; cursor: not-allowed; }
+  .enlace { background: none; border: 0; color: var(--gris); text-decoration: underline; cursor: pointer; padding: 6px 4px; }
+
+  .resultado { display: grid; gap: 16px; }
+  .resultado:empty { display: none; }
+  .bloque { background: var(--hoja); border: 1px solid var(--linea); border-radius: 12px; padding: 18px 22px; }
+  .bloque h3 { margin: 0 0 10px; font-size: 15px; font-weight: 600; color: var(--gris); }
+  .metricas { display: flex; flex-wrap: wrap; gap: 10px 36px; margin: 0; }
+  .metricas dt { font-size: 14px; color: var(--gris); }
+  .metricas dd { margin: 0; font: 600 24px/1.25 var(--mono); overflow-wrap: anywhere; }
+  .consola { background: var(--consola); color: #B9F3CF; max-height: 240px; overflow: auto; }
+  .consola h3 { color: #8FA3C2; }
+  .error { border-color: #F1B8B2; background: #FDF0EE; color: var(--mal); font-weight: 500; }
+  .error p, .bloque p { margin: 0; }
+  .nota { color: var(--bien); font-weight: 500; }
+  .cargando { color: var(--gris); font: 15px var(--mono); margin: 0; }
+
+  .paso-resultado { margin-top: 24px; background: var(--bien-fondo); border-left: 5px solid var(--bien); border-radius: 4px 12px 12px 4px; padding: 16px 22px; }
+  .paso-resultado h3 { margin: 0 0 4px; font-size: 15px; color: var(--bien); }
+  .paso-resultado p { margin: 0; font-size: 18px; max-width: 70ch; }
+
+  .nav { display: flex; gap: 12px; align-items: center; margin-top: 24px; }
+
+  /* Tablas y gráficos */
+  .tabla-envoltura { overflow: auto; max-height: 340px; }
+  table.tabla { border-collapse: collapse; width: 100%; font-size: 15px; }
+  .tabla th { text-align: left; font-weight: 600; padding: 6px 10px; border-bottom: 2px solid var(--tinta); white-space: nowrap; position: sticky; top: 0; background: var(--hoja); }
+  .tabla td { padding: 6px 10px; border-bottom: 1px solid var(--linea); vertical-align: top; }
+  .orden { background: none; border: 0; font-weight: 600; cursor: pointer; padding: 2px 0; color: var(--tinta); }
+  .orden:hover { color: var(--cobalto); }
+  .barras { display: grid; gap: 8px; }
+  .fila-barra { display: grid; grid-template-columns: minmax(110px, 200px) minmax(0, 1fr) 64px; align-items: center; gap: 12px; font-size: 15px; }
+  .fila-barra .pista { height: 18px; background: #DFE6E2; border-radius: 4px; overflow: hidden; }
+  .fila-barra .relleno { height: 100%; background: var(--cobalto); border-radius: 4px; transform-origin: left; animation: crecer 500ms ease-out both; }
+  .fila-barra .valor { font: 500 15px var(--mono); text-align: right; }
+  @keyframes crecer { from { transform: scaleX(0); } }
+
+  /* Formularios */
+  .campo { display: flex; flex-direction: column; gap: 6px; max-width: 360px; font-weight: 600; font-size: 15px; }
+  .campo input, .campo select, .selector-fila input { font: 17px var(--sans); font-weight: 400; padding: 11px 14px; border: 1.5px solid var(--tinta); border-radius: 10px; background: var(--hoja); color: var(--tinta); }
+  .chips { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 15px; color: var(--gris); }
+  .chip { border: 1.5px solid var(--linea); background: var(--hoja); border-radius: 999px; padding: 4px 14px; font: 500 15px var(--mono); cursor: pointer; }
+  .chip:hover { border-color: var(--cobalto); color: var(--cobalto); }
+  .contador-zona { margin: 0; font: 500 15px var(--mono); color: var(--gris); }
+
+  /* Robots: decidir */
+  .rutas { display: grid; gap: 10px; }
+  .ruta { display: grid; grid-template-columns: minmax(0, 1.4fr) auto minmax(0, 1.6fr); gap: 14px; align-items: center; background: var(--hoja); border: 1px solid var(--linea); border-radius: 12px; padding: 12px 16px; }
+  .ruta code { font: 500 15px var(--mono); overflow-wrap: anywhere; }
+  .ruta .botones { display: flex; gap: 8px; }
+  .ruta .respuesta { font-size: 15px; }
+  .ruta.correcta { background: var(--bien-fondo); border-color: #A9D5BA; }
+  .ruta.correcta .respuesta { color: var(--bien); font-weight: 500; }
+  .ruta .respuesta.ko { color: var(--mal); }
+  .ruta button { padding: 8px 14px; }
+
+  /* Libros */
+  .dos { display: grid; grid-template-columns: minmax(0, 280px) minmax(0, 1fr); gap: 18px; align-items: start; }
+  .tarjeta-libro { display: grid; gap: 6px; }
+  .tarjeta-libro .nombre { font-weight: 600; font-size: 18px; line-height: 1.3; }
+  .tarjeta-libro .precio { font: 600 22px var(--mono); }
+  .tarjeta-libro .estrellas { font-size: 22px; letter-spacing: 2px; color: #B5790C; }
+  .tarjeta-libro .stock { color: var(--bien); font-weight: 600; font-size: 15px; }
+
+  .selector-fila { display: flex; gap: 10px; flex-wrap: wrap; }
+  .selector-fila input { flex: 1 1 280px; font: 500 18px var(--mono); }
+  .veredicto { display: grid; gap: 8px; }
+  .veredicto:empty { display: none; }
+  .veredicto .ok { color: var(--bien); font-weight: 600; margin: 0; }
+  .veredicto .ko { color: var(--mal); font-weight: 600; margin: 0; }
+  .ejemplos { margin: 0; padding-left: 22px; font: 15px var(--mono); }
+  .pistas p { margin: 6px 0 0; padding: 10px 14px; background: #FFF6D6; border-radius: 8px; font-size: 16px; }
+  details.chuleta { background: var(--hoja); border: 1px solid var(--linea); border-radius: 12px; padding: 12px 18px; }
+  details.chuleta summary { cursor: pointer; font-weight: 600; }
+  details.chuleta table { margin-top: 8px; border-collapse: collapse; font-size: 15px; }
+  details.chuleta td { padding: 4px 18px 4px 0; vertical-align: top; }
+  details.chuleta td:first-child { font-family: var(--mono); font-weight: 600; }
+
+  .crawler { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+  .stats { display: flex; gap: 32px; }
+  .stats div { min-width: 0; }
+  .stats dt { font-size: 14px; color: var(--gris); }
+  .stats dd { margin: 0; font: 600 26px var(--mono); }
+  .registro { margin: 0; padding-left: 22px; font-size: 15px; max-height: 200px; overflow: auto; }
+  .registro li { margin-bottom: 4px; }
+  .bucle .c { color: #8FA3C2; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+  @media (max-width: 900px) {
+    .marco { grid-template-columns: 1fr; }
+    .lista { border-right: 0; border-bottom: 1px solid var(--linea); padding: 14px; }
+    .lista ol { display: flex; flex-wrap: wrap; gap: 4px; }
+    .lista li button { width: auto; }
+    .lista .texto-paso { display: none; }
+    .paso { padding: 22px 18px 56px; }
+    .paso h2.titulo { font-size: 28px; }
+    .explica div { grid-template-columns: 1fr; gap: 2px; }
+    .dos, .crawler { grid-template-columns: 1fr; }
+    .ruta { grid-template-columns: 1fr; }
+    .barra-progreso { display: none; }
+  }
+</style>
+</head>
+<body>
+<header class="cabecera">
+  <h1>Web scraping con Python</h1>
+  <div class="progreso" aria-live="polite">
+    <span id="contador"></span>
+    <div class="barra-progreso" aria-hidden="true"><span id="relleno"></span></div>
+  </div>
+</header>
+<ol class="mapa" id="mapa" aria-label="Fases de la práctica"></ol>
+<div class="marco">
+  <nav class="lista" id="lista" aria-label="Pasos de la práctica"></nav>
+  <main class="paso" id="paso"></main>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+
+/* ---------- Utilidades de interfaz ---------- */
+function h(tag, props = {}, ...hijos) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'class') e.className = v;
+    else if (k === 'text') e.textContent = v;
+    else if (k.startsWith('on')) e[k] = v;
+    else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v);
+  }
+  hijos.flat().forEach((c) => { if (c != null) e.append(c); });
+  return e;
+}
+
+async function api(ruta, cuerpo) {
+  const r = await fetch(ruta, {
+    method: cuerpo ? 'POST' : 'GET',
+    headers: { 'Content-Type': 'application/json' },
+    body: cuerpo ? JSON.stringify(cuerpo) : undefined,
+  });
+  const datos = await r.json();
+  if (!r.ok) throw new Error(datos.error || 'Algo ha fallado.');
+  return datos;
+}
+
+const libra = (n) => `£${Number(n).toFixed(2)}`;
+const estrellas = (n) => '★'.repeat(n) + '☆'.repeat(5 - n);
+const metrica = (r, etiqueta) => (r.metricas.find(([k]) => k === etiqueta) || [])[1];
+
+function caja(titulo, ...hijos) {
+  const b = h('section', { class: 'bloque' });
+  if (titulo) b.append(h('h3', { text: titulo }));
+  hijos.flat().forEach((x) => b.append(x));
+  return b;
+}
+const codigo = (texto, extra = '') => h('pre', { class: `codigo ${extra}`.trim(), text: texto });
+
+function listaMetricas(m) {
+  const dl = h('dl', { class: 'metricas' });
+  m.forEach(([k, v]) => dl.append(h('div', {}, h('dt', { text: k }), h('dd', { text: String(v) }))));
+  return dl;
+}
+
+function grafico(g) {
+  const cont = h('div', { class: 'barras' });
+  const max = Math.max(...Object.values(g.datos));
+  Object.entries(g.datos).forEach(([k, v], j) => {
+    const relleno = h('div', { class: 'relleno', style: `width:${(v / max) * 100}%;animation-delay:${j * 40}ms` });
+    cont.append(h('div', { class: 'fila-barra' }, h('span', { text: k }),
+      h('div', { class: 'pista' }, relleno), h('span', { class: 'valor', text: v.toLocaleString('es-ES') })));
+  });
+  return cont;
+}
+
+function tablaSimple(cabeceras, filas) {
+  const t = h('table', { class: 'tabla' }, h('thead', {}, h('tr', {}, cabeceras.map((c) => h('th', { text: c })))));
+  const cuerpo = h('tbody');
+  filas.forEach((f) => cuerpo.append(h('tr', {}, f.map((c) => h('td', { text: c })))));
+  t.append(cuerpo);
+  return h('div', { class: 'tabla-envoltura' }, t);
+}
+
+function pintarResultado(r, zona) {
+  if (r.metricas) zona.append(caja('Resultado', listaMetricas(r.metricas)));
+  if (r.nota) zona.append(caja(null, h('p', { class: 'nota', text: r.nota })));
+  (r.barras || []).forEach((g) => zona.append(caja(g.titulo, grafico(g))));
+  if (r.texto) zona.append(caja('Salida', h('pre', { text: r.texto })));
+  if (r.frases) zona.append(caja('Primeras frases', tablaSimple(['Frase', 'Autor'], r.frases.map((f) => [f.frase, f.autor]))));
+}
+
+function bloqueError(mensaje) {
+  const b = caja(null, h('p', { text: mensaje }));
+  b.classList.add('error');
+  return b;
+}
+
+async function correr(boton, zona, tarea, pintar = pintarResultado) {
+  boton.disabled = true;
+  zona.replaceChildren(h('p', { class: 'cargando', text: 'Ejecutando…' }));
+  try {
+    const r = await tarea();
+    zona.replaceChildren();
+    pintar(r, zona);
+    return r;
+  } catch (e) {
+    zona.replaceChildren(bloqueError(e.message));
+    return null;
+  } finally {
+    boton.disabled = false;
+  }
+}
+
+function descargarArchivo(nombre, contenido, tipo) {
+  const enlace = h('a', { href: URL.createObjectURL(new Blob([contenido], { type: `${tipo};charset=utf-8` })), download: nombre });
+  enlace.click();
+  setTimeout(() => URL.revokeObjectURL(enlace.href), 1000);
+}
+
+const sinTildes = (t) => t.normalize('NFD').replace(/[̀-ͯ]/g, '');
+const aArchivo = (t) => sinTildes(t).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+
+/* ---------- Progreso (se guarda en el navegador) ---------- */
+const CLAVE = 'scraping-progreso-v2';
+let prog = { hechos: {}, textos: {}, datos: {} };
+try { prog = Object.assign(prog, JSON.parse(localStorage.getItem(CLAVE) || '{}')); } catch (e) { /* sin almacenamiento */ }
+const guardar = () => { try { localStorage.setItem(CLAVE, JSON.stringify(prog)); } catch (e) { /* nada */ } };
+
+/* ---------- HTML de un libro (lo usan varios pasos) ---------- */
+let htmlLibroCache = null;
+async function htmlLibro() {
+  if (!htmlLibroCache) htmlLibroCache = (await api('/api/libros/pedir')).html;
+  return htmlLibroCache;
+}
+
+/* ---------- Definición de los pasos ---------- */
+const FASES = [
+  ['Permiso', '¿Nos dejan?'],
+  ['Pedir', 'Bajar la página'],
+  ['Encontrar', 'Localizar datos'],
+  ['Recorrer', 'Pasar de página'],
+  ['Contar', 'Hacer preguntas'],
+  ['Entregar', 'Subir el README'],
+];
+
+const RETOS = [
+  { id: 'titulos', titulo: 'Encuentra los títulos', solucion: 'h3 a',
+    que: 'Escribimos un selector CSS: una dirección que dice a Python qué elementos del HTML queremos. Empezamos por los títulos de los libros.',
+    para: 'Con un selector, Python recoge los 20 títulos de la página de una vez, sin copiarlos a mano.',
+    pistas: ['El título está dentro de un enlace <a>, y ese enlace está dentro de un <h3>.',
+             'Escribe primero la etiqueta de fuera y después la de dentro, separadas por un espacio.'],
+    final: 'Hemos encontrado un enlace por libro. Ojo: el texto del enlace sale cortado («A Light in the ...»). El título completo está en su atributo title. El selector localiza el elemento; después decidimos qué leer de él.' },
+  { id: 'precios', titulo: 'Encuentra los precios', solucion: '.price_color',
+    que: 'Ahora el precio de cada libro. Es el mismo proceso: miramos el HTML, buscamos qué lo distingue y lo escribimos como selector.',
+    para: 'Cada dato de un libro tiene su propio selector. Con los cuatro tendremos el libro completo.',
+    pistas: ['Mira el <p> que lleva el símbolo £. Tiene una clase.',
+             'La clase se llama price_color. Las clases se escriben con un punto delante.'],
+    final: 'Solo el precio lleva la clase price_color, así que el selector .price_color encuentra los 20 precios. El punto significa «clase».' },
+  { id: 'estrellas', titulo: 'Encuentra las estrellas', solucion: '.star-rating',
+    que: 'Las estrellas también están en el HTML. Esta vez no hay un número escrito: busca cómo se indica la puntuación.',
+    para: 'Aprendemos que un dato no siempre es texto visible: a veces está en una clase.',
+    pistas: ['La puntuación está en la clase de un <p>: class="star-rating Three".',
+             'Usa solo la primera parte del nombre de la clase, con un punto delante.'],
+    final: 'Las estrellas no son texto: son una clase (star-rating Three). La palabra Three es el número 3. El selector encuentra el elemento y después traducimos la clase a un número.' },
+  { id: 'stock', titulo: 'Encuentra el stock', solucion: '.availability',
+    que: 'Último dato: si el libro está en stock.',
+    para: 'Con título, precio, estrellas y stock tenemos todo lo que necesitamos de cada libro.',
+    pistas: ['Busca el texto «In stock» en el HTML y mira la clase de su <p>.',
+             'Tiene dos clases: instock y availability. Con una de las dos basta.'],
+    final: 'Con cuatro selectores ya sabemos dónde está cada dato de un libro. Esto es justo lo que hace la función leer_libro() del código.' },
+];
+
+const PASOS = [];
+
+/* 1. robots.txt */
+PASOS.push({
+  id: 'robots', fase: 'Permiso', bloque: 'Mercadona', min: 3, titulo: 'Leemos el robots.txt',
+  url: 'tienda.mercadona.es/robots.txt',
+  que: 'Leemos el robots.txt de Mercadona: el archivo donde una web dice qué puede visitar un bot y qué no.',
+  para: 'Un buen scraper empieza aquí. Así sabemos qué podemos usar sin saltarnos las normas de la web.',
+  render(c) {
+    const RUTAS = ['/sitemap.xml', '/product/10005/chocolate-liquido-taza-hacendado-brick', '/api/categories/', '/categories/112'];
+    const resultado = h('div', { class: 'resultado' });
+    const boton = h('button', { class: 'boton principal', text: 'Leer robots.txt' });
+    c.zona.append(h('div', { class: 'acciones' }, boton), resultado);
+
+    boton.onclick = async () => {
+      c.direccion('tienda.mercadona.es/robots.txt', true);
+      const r = await correr(boton, resultado, () => api('/api/robots'), () => {});
+      c.direccion('tienda.mercadona.es/robots.txt', false);
+      if (!r) return;
+      let aciertos = 0;
+      const rutas = h('div', { class: 'rutas' });
+      RUTAS.forEach((ruta) => {
+        const respuesta = h('span', { class: 'respuesta' });
+        const si = h('button', { class: 'boton secundario', text: 'Permitido' });
+        const no = h('button', { class: 'boton secundario', text: 'Prohibido' });
+        const fila = h('div', { class: 'ruta' }, h('code', { text: ruta }), h('div', { class: 'botones' }, si, no), respuesta);
+        const responder = async (quiere) => {
+          try {
+            const v = await api('/api/robots/comprobar', { ruta });
+            if (v.permitido === quiere) {
+              fila.classList.add('correcta');
+              respuesta.className = 'respuesta';
+              respuesta.textContent = `✓ Correcto. Regla que se aplica: ${v.regla}`;
+              si.disabled = no.disabled = true;
+              if (++aciertos === RUTAS.length) {
+                c.terminar('Mercadona permite el sitemap y las fichas de producto, y prohíbe /api y las categorías. Por eso en esta práctica solo usamos el sitemap: es lo único que nos deja leer con todos sus productos.');
+              }
+            } else {
+              respuesta.className = 'respuesta ko';
+              respuesta.textContent = '✗ No. Vuelve a mirar las reglas Allow y Disallow de arriba.';
+            }
+          } catch (e) { respuesta.className = 'respuesta ko'; respuesta.textContent = e.message; }
+        };
+        si.onclick = () => responder(true);
+        no.onclick = () => responder(false);
+        rutas.append(fila);
+      });
+      resultado.replaceChildren(
+        caja('robots.txt de Mercadona', codigo(r.texto)),
+        h('p', { class: 'etiqueta-zona', text: 'Allow = el bot puede entrar. Disallow = el bot no puede entrar. Decide tú, ruta por ruta:' }),
+        rutas);
+    };
+  },
+});
+
+/* 2. sitemap */
+PASOS.push({
+  id: 'sitemap', fase: 'Pedir', bloque: 'Mercadona', min: 2, titulo: 'Pedimos el sitemap',
+  url: 'tienda.mercadona.es/sitemap.xml',
+  que: 'Pedimos el sitemap.xml: la lista de todas las páginas de la tienda. Python hace una petición GET, igual que tu navegador cuando abres una web.',
+  para: 'Es lo que Mercadona nos deja leer, y cada producto trae su nombre dentro de la dirección.',
+  render(c) {
+    const resultado = h('div', { class: 'resultado' });
+    const boton = h('button', { class: 'boton principal', text: 'Pedir el sitemap' });
+    c.zona.append(h('p', { class: 'etiqueta-zona', text: 'El servidor contesta con un código: 200 = todo bien, 404 = no existe.' }),
+      h('div', { class: 'acciones' }, boton), resultado);
+    boton.onclick = async () => {
+      c.direccion('tienda.mercadona.es/sitemap.xml', true);
+      const r = await correr(boton, resultado, () => api('/api/sitemap'));
+      c.direccion('tienda.mercadona.es/sitemap.xml', false);
+      if (!r) return;
+      prog.datos.sitemap = { productos: metrica(r, 'Páginas de producto') };
+      c.terminar('El servidor ha respondido con un 200 y un archivo XML. Cada <loc> es una página de la tienda. Todavía es solo texto, sin ordenar: en el siguiente paso lo usamos para contar.');
+    };
+  },
+});
+
+/* 3. contar palabras */
+PASOS.push({
+  id: 'contar', fase: 'Contar', bloque: 'Mercadona', min: 3, titulo: 'Contamos productos',
+  url: 'tienda.mercadona.es/sitemap.xml',
+  que: 'Cada dirección de producto lleva su nombre (por ejemplo chocolate-liquido-taza-hacendado-brick). Buscamos una palabra en todos los nombres y contamos cuántos la llevan.',
+  para: 'Es la forma más simple de sacar un dato de un texto: buscar y contar. Prueba dos palabras distintas.',
+  render(c) {
+    const probadas = new Set((prog.datos.palabras || []).map((p) => p.palabra));
+    const resultado = h('div', { class: 'resultado' });
+    const entrada = h('input', { type: 'text', value: 'chocolate', autocomplete: 'off', spellcheck: 'false', id: 'palabra' });
+    const boton = h('button', { class: 'boton principal', text: 'Contar productos' });
+    const estado = h('p', { class: 'contador-zona' });
+    const actualizar = () => { estado.textContent = `Palabras probadas: ${Math.min(probadas.size, 2)} de 2`; };
+    actualizar();
+
+    async function contar() {
+      const palabra = entrada.value.trim().toLowerCase();
+      const r = await correr(boton, resultado, () => api('/api/contar', { palabra }));
+      if (!r) return;
+      prog.datos.palabras = (prog.datos.palabras || []).filter((p) => p.palabra !== palabra);
+      prog.datos.palabras.push({ palabra, lineas: r.metricas.map(([k, v]) => `${k}: ${v}`) });
+      probadas.add(palabra);
+      guardar();
+      actualizar();
+      if (probadas.size >= 2) {
+        c.terminar('Python ha buscado tu palabra en todos los nombres y ha sumado los que la llevan. No hay precios porque el sitemap no los trae: para eso necesitamos otra web.');
+      }
+    }
+    boton.onclick = contar;
+    entrada.addEventListener('keydown', (e) => { if (e.key === 'Enter') contar(); });
+    const chips = h('div', { class: 'chips' }, 'Prueba con:',
+      ['aceite', 'sin gluten', 'pollo', 'vegetal'].map((p) => h('button', { class: 'chip', text: p, onclick: () => { entrada.value = p; contar(); } })));
+    c.zona.append(h('label', { class: 'campo' }, h('span', { text: 'Palabra' }), entrada), chips,
+      h('div', { class: 'acciones' }, boton, estado), resultado);
+  },
+});
+
+/* 4. pedir la página de libros */
+PASOS.push({
+  id: 'libros-pedir', fase: 'Pedir', bloque: 'Libros', min: 3, titulo: 'Pedimos una página de libros',
+  url: 'books.toscrape.com',
+  que: 'Cambiamos a books.toscrape.com, una web hecha para practicar. Pedimos su primera página y miramos el HTML que recibe Python.',
+  para: 'Para sacar datos hay que saber cómo están escritos dentro del HTML. Aquí hay precios, estrellas y stock.',
+  render(c) {
+    const resultado = h('div', { class: 'resultado' });
+    const boton = h('button', { class: 'boton principal', text: 'Pedir la página' });
+    c.zona.append(h('div', { class: 'acciones' }, boton), resultado);
+    boton.onclick = async () => {
+      c.direccion('books.toscrape.com', true);
+      const r = await correr(boton, resultado, () => api('/api/libros/pedir'), () => {});
+      c.direccion('books.toscrape.com', false);
+      if (!r) return;
+      htmlLibroCache = r.html;
+      const l = r.libro;
+      const tarjeta = h('div', { class: 'tarjeta-libro' },
+        h('div', { class: 'nombre', text: l.titulo }),
+        h('div', { class: 'precio', text: libra(l.precio) }),
+        h('div', { class: 'estrellas', text: estrellas(l.estrellas), 'aria-label': `${l.estrellas} estrellas` }),
+        h('div', { class: 'stock', text: l.en_stock ? 'En stock' : 'Agotado' }));
+      resultado.replaceChildren(
+        caja('Resultado', listaMetricas(r.metricas)),
+        h('div', { class: 'dos' },
+          caja('Lo que ves tú en el navegador', tarjeta),
+          caja('Lo que recibe Python (el HTML de ese libro)', codigo(r.html, 'html-libro'))));
+      c.terminar('Python no recibe un libro bonito: recibe texto con etiquetas. El título, el precio y las estrellas están dentro de etiquetas con nombre (las clases). En los próximos pasos le diremos dónde mirar.');
+    };
+  },
+});
+
+/* 5-8. selectores */
+RETOS.forEach((reto, n) => {
+  PASOS.push({
+    id: `selector-${reto.id}`, fase: 'Encontrar', bloque: 'Libros', min: 2, titulo: reto.titulo,
+    url: 'books.toscrape.com', que: reto.que, para: reto.para,
+    render(c) {
+      const html = codigo('Cargando el HTML…', 'html-libro');
+      htmlLibro().then((t) => { html.textContent = t; }).catch((e) => { html.textContent = e.message; });
+      const chuleta = h('details', { class: 'chuleta' }, h('summary', { text: 'Chuleta: cómo se escribe un selector' }),
+        h('table', {}, h('tbody', {},
+          [['p', 'todos los elementos <p>'], ['.precio', 'los que tienen class="precio" (el punto significa clase)'], ['div a', 'los <a> que están dentro de un <div>']]
+            .map(([a, b]) => h('tr', {}, h('td', { text: a }), h('td', { text: b }))))));
+      if (n === 0) chuleta.setAttribute('open', '');
+
+      const entrada = h('input', { type: 'text', id: 'selector', 'aria-label': 'Selector CSS', autocomplete: 'off', spellcheck: 'false', placeholder: 'Escribe aquí tu selector' });
+      const probar = h('button', { class: 'boton principal', text: 'Probar selector' });
+      const veredicto = h('div', { class: 'veredicto', 'aria-live': 'polite' });
+      const pistas = h('div', { class: 'pistas' });
+      const pistaBoton = h('button', { class: 'enlace', text: 'Ver una pista' });
+      const ayudaBoton = h('button', { class: 'enlace', text: 'Rellenar con la solución', hidden: true });
+      let intentos = 0, vistas = 0;
+
+      pistaBoton.onclick = () => {
+        pistas.append(h('p', { text: reto.pistas[vistas++] }));
+        if (vistas >= reto.pistas.length) { pistaBoton.disabled = true; pistaBoton.textContent = 'No hay más pistas'; }
+      };
+      ayudaBoton.onclick = () => { entrada.value = reto.solucion; entrada.focus(); };
+
+      async function ejecutar() {
+        const selector = entrada.value.trim();
+        if (!selector) { veredicto.replaceChildren(h('p', { class: 'ko', text: 'Escribe un selector.' })); return; }
+        probar.disabled = true;
+        try {
+          const r = await api('/api/libros/selector', { reto: reto.id, selector });
+          const hijos = [h('p', { class: r.ok ? 'ok' : 'ko', text: `${r.ok ? '✓' : '✗'} ${r.mensaje}` })];
+          if (r.ejemplos.length) {
+            hijos.push(h('p', { class: 'contador-zona', text: r.ok ? 'Los primeros valores:' : 'Esto es lo que encuentra:' }),
+              h('ul', { class: 'ejemplos' }, r.ejemplos.map((x) => h('li', { text: x }))));
+          }
+          veredicto.replaceChildren(...hijos);
+          if (r.ok) {
+            prog.datos.selectores = Object.assign(prog.datos.selectores || {}, { [reto.id]: selector });
+            c.terminar(reto.final);
+          } else if (++intentos >= 3) {
+            ayudaBoton.hidden = false;
+          }
+        } catch (e) {
+          veredicto.replaceChildren(h('p', { class: 'ko', text: e.message }));
+        } finally { probar.disabled = false; }
+      }
+      probar.onclick = ejecutar;
+      entrada.addEventListener('keydown', (e) => { if (e.key === 'Enter') ejecutar(); });
+
+      c.zona.append(
+        h('p', { class: 'contador-zona', text: `Selector ${n + 1} de ${RETOS.length}` }),
+        h('p', { class: 'etiqueta-zona', text: 'El HTML de un libro (la página tiene 20 como este):' }), html,
+        chuleta,
+        h('div', { class: 'selector-fila' }, entrada, probar),
+        h('div', { class: 'acciones' }, pistaBoton, ayudaBoton), pistas, veredicto);
+    },
+  });
+});
+
+/* 9. recorrer una categoría */
+PASOS.push({
+  id: 'recorrer', fase: 'Recorrer', bloque: 'Libros', min: 5, titulo: 'Recorremos una categoría',
+  url: 'books.toscrape.com/catalogue/category/…',
+  que: 'Una página solo tiene 20 libros. Cada categoría tiene varias páginas y un botón Next. Vamos a recorrerla a mano: pedimos una página, recogemos sus libros y miramos si hay Next.',
+  para: 'Es lo que hace un crawler. Si lo entiendes a mano, entiendes el bucle del código.',
+  render(c) {
+    const sel = h('select', { id: 'categoria', disabled: true }, h('option', { text: 'Cargando…' }));
+    const empezar = h('button', { class: 'boton principal', text: 'Pedir la página 1', disabled: true });
+    const siguiente = h('button', { class: 'boton principal', text: 'Pulsar Next', disabled: true });
+    const vPagina = h('dd', { text: '0' }), vLibros = h('dd', { text: '0' }), vNext = h('dd', { text: '—' });
+    const registro = h('ol', { class: 'registro' });
+    const aviso = h('div');
+    let url = null, libros = [], pagina = 0, categoria = '';
+
+    api('/api/libros/categorias').then((lista) => {
+      sel.replaceChildren(...lista.map((x) => new Option(x, x)));
+      sel.value = lista.includes('Fiction') ? 'Fiction' : lista[0];
+      sel.disabled = false; empezar.disabled = false;
+    }).catch((e) => { aviso.replaceChildren(bloqueError(e.message)); });
+
+    async function pedir(destino) {
+      empezar.disabled = siguiente.disabled = sel.disabled = true;
+      c.direccion((destino || 'books.toscrape.com/catalogue/category/…').replace('https://', ''), true);
+      try {
+        const r = await api('/api/libros/pagina', destino ? { url: destino, categoria } : { categoria });
+        pagina++; libros.push(...r.libros); url = r.siguiente;
+        c.direccion(r.url.replace('https://', ''), false);
+        vPagina.textContent = pagina; vLibros.textContent = libros.length; vNext.textContent = url ? 'Sí' : 'No';
+        registro.append(h('li', { text: `Página ${pagina}: ${r.libros.length} libros, ${libros.length} en total. ${url ? 'Hay botón Next.' : 'No hay botón Next.'}` }));
+        aviso.replaceChildren();
+        if (url) {
+          siguiente.disabled = false; siguiente.focus();
+        } else {
+          prog.datos.crawl = { categoria, paginas: pagina, libros };
+          empezar.textContent = 'Empezar de nuevo'; empezar.disabled = false; sel.disabled = false;
+          c.terminar(`No hay botón Next, así que paramos. En cada página hemos hecho lo mismo: pedir, recoger los libros y buscar Next. Eso es un crawler. Resultado: ${libros.length} libros en ${pagina} páginas de la categoría ${categoria}.`);
+        }
+      } catch (e) {
+        c.direccion('books.toscrape.com', false);
+        aviso.replaceChildren(bloqueError(e.message));
+        empezar.disabled = false; sel.disabled = false;
+      }
+    }
+    empezar.onclick = () => {
+      categoria = sel.value; libros = []; pagina = 0; url = null;
+      registro.replaceChildren(); vPagina.textContent = vLibros.textContent = '0'; vNext.textContent = '—';
+      pedir(null);
+    };
+    siguiente.onclick = () => pedir(url);
+
+    c.zona.append(
+      h('div', { class: 'crawler' },
+        h('div', { class: 'resultado' },
+          h('label', { class: 'campo' }, h('span', { text: 'Categoría' }), sel),
+          h('div', { class: 'acciones' }, empezar, siguiente),
+          caja('Cómo va', h('dl', { class: 'stats' },
+            h('div', {}, h('dt', { text: 'Página' }), vPagina),
+            h('div', {}, h('dt', { text: 'Libros recogidos' }), vLibros),
+            h('div', {}, h('dt', { text: '¿Hay Next?' }), vNext))),
+          caja('Lo que ha pasado en cada página', registro)),
+        caja('El bucle del crawler', h('pre', { class: 'codigo bucle' },
+          'while url:\n    pagina = descargar(url)\n    libros += leer(pagina)\n    url = boton_next(pagina)\n\n',
+          h('span', { class: 'c', text: '1. Pedir la página\n2. Recoger sus libros\n3. Buscar el botón Next\nSi no hay Next, url es None\ny el bucle termina.' })))),
+      aviso);
+  },
+});
+
+/* 10. preguntas sobre los datos */
+PASOS.push({
+  id: 'preguntas', fase: 'Contar', bloque: 'Libros', min: 3, titulo: 'Preguntamos a los datos',
+  url: 'datos de tu categoría',
+  que: 'Ya tenemos una tabla con los libros de tu categoría. Ahora le hacemos preguntas: ordenamos, filtramos y contamos.',
+  para: 'Tener los datos ordenados es lo que permite contar y filtrar. Es el trabajo de pandas.',
+  render(c) {
+    const crawl = prog.datos.crawl;
+    if (!crawl) { c.zona.append(bloqueError('Primero recorre una categoría en el paso anterior.')); return; }
+    const libros = crawl.libros;
+    const contenedor = h('div', { class: 'tabla-envoltura' });
+    let col = null, dir = 1;
+    const COLS = [['titulo', 'Título'], ['precio', 'Precio'], ['estrellas', 'Estrellas'], ['en_stock', 'Stock']];
+    function pintar() {
+      const datos = [...libros];
+      if (col) datos.sort((a, b) => (a[col] > b[col] ? 1 : a[col] < b[col] ? -1 : 0) * dir);
+      const cab = h('tr', {}, COLS.map(([k, nombre]) => h('th', { 'aria-sort': col === k ? (dir === 1 ? 'ascending' : 'descending') : 'none' },
+        h('button', { class: 'orden', text: nombre + (col === k ? (dir === 1 ? ' ▲' : ' ▼') : ''),
+          onclick: () => { if (col === k) dir = -dir; else { col = k; dir = 1; } pintar(); } }))));
+      const cuerpo = h('tbody', {}, datos.map((l) => h('tr', {},
+        h('td', { text: l.titulo }), h('td', { text: libra(l.precio) }),
+        h('td', { text: estrellas(l.estrellas), 'aria-label': `${l.estrellas} estrellas` }),
+        h('td', { text: l.en_stock ? 'En stock' : 'Agotado' }))));
+      contenedor.replaceChildren(h('table', { class: 'tabla' }, h('thead', {}, cab), cuerpo));
+    }
+    pintar();
+
+    const csv = () => {
+      const celda = (v) => `"${String(v).replace(/"/g, '""')}"`;
+      const filas = [['titulo', 'categoria', 'precio', 'estrellas', 'en_stock'].join(',')]
+        .concat(libros.map((l) => [l.titulo, l.categoria, l.precio, l.estrellas, l.en_stock].map(celda).join(',')));
+      descargarArchivo(`libros_${aArchivo(crawl.categoria)}.csv`, filas.join('\n'), 'text/csv');
+    };
+
+    const respuestas = {};
+    const correcta = { cinco: libros.filter((l) => l.estrellas === 5).length, caro: Math.max(...libros.map((l) => l.precio)) };
+    function pregunta(clave, texto, ayuda, comprobar) {
+      const entrada = h('input', { type: 'text', inputmode: 'decimal', 'aria-label': texto, autocomplete: 'off' });
+      const boton = h('button', { class: 'boton principal', text: 'Comprobar' });
+      const veredicto = h('p', { class: 'contador-zona', 'aria-live': 'polite' });
+      const verificar = () => {
+        const v = parseFloat(entrada.value.replace(',', '.').replace('£', ''));
+        if (Number.isNaN(v)) { veredicto.textContent = 'Escribe un número.'; return; }
+        if (comprobar(v)) {
+          veredicto.textContent = '✓ Correcto.'; veredicto.style.color = 'var(--bien)';
+          entrada.disabled = boton.disabled = true;
+          respuestas[clave] = v;
+          if (Object.keys(respuestas).length === 2) {
+            prog.datos.preguntas = { cinco: correcta.cinco, caro: correcta.caro };
+            c.terminar('Contar y buscar el máximo en una tabla es lo que hacen value_counts() y max() en pandas. Sin el scraping de los pasos anteriores no habría tabla que preguntar.');
+          }
+        } else { veredicto.textContent = `✗ No coincide. ${ayuda}`; veredicto.style.color = 'var(--mal)'; }
+      };
+      boton.onclick = verificar;
+      entrada.addEventListener('keydown', (e) => { if (e.key === 'Enter') verificar(); });
+      return caja(texto, h('div', { class: 'selector-fila' }, entrada, boton), veredicto);
+    }
+
+    c.zona.append(
+      h('p', { class: 'etiqueta-zona', text: `Los ${libros.length} libros de ${crawl.categoria}. Haz clic en un encabezado para ordenar.` }),
+      caja(null, contenedor),
+      h('div', { class: 'acciones' }, h('button', { class: 'boton secundario', text: 'Descargar CSV', onclick: csv })),
+      pregunta('cinco', '¿Cuántos libros de tu categoría tienen 5 estrellas?', 'Ordena por Estrellas y cuenta las filas con ★★★★★.',
+        (v) => v === correcta.cinco),
+      pregunta('caro', '¿Cuánto cuesta el libro más caro? (en £)', 'Ordena por Precio y mira la última fila.',
+        (v) => Math.abs(v - correcta.caro) < 0.005));
+  },
+});
+
+/* 11. bot (opcional) */
+PASOS.push({
+  id: 'bot', fase: 'Recorrer', bloque: 'Bot', min: 3, opcional: true, titulo: 'Un bot con navegador',
+  url: 'quotes.toscrape.com/js',
+  que: 'Algunas webs pintan los datos con JavaScript. Pedimos una con requests y miramos qué llega. Después lanzamos un bot que abre un Chrome de verdad.',
+  para: 'Un navegador ejecuta el JavaScript y ve los datos. requests no. Así se scrapean webs como la tienda de Mercadona.',
+  render(c) {
+    const resultado = h('div', { class: 'resultado' });
+    const salida = h('div', { class: 'resultado' });
+    const pedir = h('button', { class: 'boton principal', text: '1. Pedir con requests' });
+    const lanzar = h('button', { class: 'boton principal', text: '2. Lanzar el bot', disabled: true });
+    pedir.onclick = async () => {
+      c.direccion('quotes.toscrape.com/js', true);
+      const r = await correr(pedir, resultado, () => api('/api/bot/requests'));
+      c.direccion('quotes.toscrape.com/js', false);
+      if (r) {
+        resultado.append(caja(null, h('p', { class: 'nota', text: 'El HTML ha llegado, pero sin frases: las pinta JavaScript en el navegador. Con requests no hay nada que leer.' })));
+        lanzar.disabled = false;
+      }
+    };
+    lanzar.onclick = async () => {
+      lanzar.disabled = pedir.disabled = true;
+      c.direccion('quotes.toscrape.com/js', true);
+      const pre = h('pre');
+      const consola = caja('Lo que va haciendo el bot', pre);
+      consola.classList.add('consola');
+      salida.replaceChildren(h('p', { class: 'cargando', text: 'Abriendo el navegador…' }));
+      try {
+        await api('/api/bot/lanzar', {});
+        let e;
+        do {
+          await new Promise((ok) => setTimeout(ok, 600));
+          e = await api('/api/estado');
+          if (e.log.length) { salida.replaceChildren(consola); pre.textContent = e.log.join('\n'); }
+        } while (e.corriendo);
+        c.direccion('quotes.toscrape.com/js', false);
+        if (e.error) { salida.replaceChildren(bloqueError(e.error)); lanzar.disabled = false; pedir.disabled = false; return; }
+        salida.replaceChildren(consola);
+        pintarResultado(e.resultado, salida);
+        prog.datos.bot = { frases: metrica(e.resultado, 'Frases'), paginas: metrica(e.resultado, 'Páginas') };
+        c.terminar('requests recibe el HTML antes de que JavaScript lo rellene: 0 frases. El bot abre Chrome, espera a que JavaScript pinte las frases y pulsa Next en cada página.');
+      } catch (err) {
+        c.direccion('quotes.toscrape.com/js', false);
+        salida.replaceChildren(bloqueError(err.message));
+        lanzar.disabled = false; pedir.disabled = false;
+      }
+    };
+    c.zona.append(h('div', { class: 'acciones' }, pedir, lanzar), resultado, salida);
+  },
+});
+
+/* 12. entrega */
+function construirReadme(nombre) {
+  const d = prog.datos, s = d.selectores || {}, crawl = d.crawl || {}, p = d.preguntas || {};
+  const L = ['# Web scraping con Python', '', `Alumno: ${nombre}  `, `Fecha: ${new Date().toLocaleString('es-ES')}`, '',
+    '## Mercadona', '',
+    '1. Leemos el robots.txt',
+    '2. Comprobamos cuatro rutas: permitidas el sitemap y las fichas de producto, prohibidas /api y las categorías',
+    '3. Pedimos el sitemap.xml',
+    `4. Contamos palabras en los nombres de ${d.sitemap ? d.sitemap.productos : '?'} productos`, ''];
+  (d.palabras || []).forEach((x) => L.push(x.lineas.join('  \n'), ''));
+  L.push('## Libros', '',
+    '1. Pedimos la primera página de books.toscrape.com',
+    `2. Escribimos el selector de los títulos: \`${s.titulos}\``,
+    `3. Escribimos el selector de los precios: \`${s.precios}\``,
+    `4. Escribimos el selector de las estrellas: \`${s.estrellas}\``,
+    `5. Escribimos el selector del stock: \`${s.stock}\``,
+    `6. Recorremos la categoría ${crawl.categoria}: ${crawl.paginas} páginas, ${crawl.libros ? crawl.libros.length : '?'} libros`,
+    `7. Contamos los libros de 5 estrellas: ${p.cinco}`,
+    `8. Buscamos el libro más caro: ${libra(p.caro)}`, '');
+  if (d.bot) {
+    L.push('## Bot', '',
+      '1. Pedimos quotes.toscrape.com/js con requests: 0 frases',
+      `2. Lanzamos el bot con Playwright: ${d.bot.frases} frases en ${d.bot.paginas} páginas`, '');
+  }
+  return L.join('\n');
+}
+
+PASOS.push({
+  id: 'entrega', fase: 'Entregar', bloque: 'Entrega', min: 2, titulo: 'Descargamos el README',
+  url: 'tu README.md',
+  que: 'Escribimos nuestro nombre y descargamos el README: resume lo que hemos hecho en cada paso.',
+  para: 'Es lo que subes a Teams para entregar la práctica.',
+  render(c) {
+    const previos = PASOS.slice(0, -1);
+    const faltan = previos.filter((p) => !p.opcional && !prog.hechos[p.id]);
+    const lista = h('ul', { class: 'registro' }, previos.map((p) => {
+      const e = prog.hechos[p.id];
+      return h('li', { text: `${p.titulo}: ${e === true ? '✓ hecho' : e === 'saltado' ? 'saltado' : 'pendiente'}` });
+    }));
+    const entrada = h('input', { type: 'text', id: 'nombre-alumno', autocomplete: 'name' });
+    const boton = h('button', { class: 'boton principal', text: 'Descargar README', disabled: true });
+    const aviso = h('p', { class: 'nota', 'aria-live': 'polite' });
+    const comprobar = () => { boton.disabled = faltan.length > 0 || entrada.value.trim().length < 2; };
+    entrada.addEventListener('input', comprobar);
+    boton.onclick = () => {
+      const nombre = entrada.value.trim();
+      const archivo = `README_${aArchivo(nombre)}.md`;
+      descargarArchivo(archivo, construirReadme(nombre), 'text/markdown');
+      aviso.textContent = `Descargado: ${archivo}. Súbelo a Teams.`;
+      c.terminar(`Hecho. Sube ${archivo} a Teams.`);
+    };
+    c.zona.append(
+      caja('Tus pasos', lista),
+      faltan.length ? bloqueError(`Faltan pasos por hacer: ${faltan.map((p) => p.titulo).join(', ')}.`) : '',
+      h('label', { class: 'campo' }, h('span', { text: 'Nombre y apellidos' }), entrada),
+      h('div', { class: 'acciones' }, boton), aviso);
+    comprobar();
+  },
+});
+
+/* ---------- Navegación ---------- */
+let actual = 0;
+const hecho = (i) => Boolean(prog.hechos[PASOS[i].id]);
+const desbloqueado = (i) => i === 0 || hecho(i - 1) || hecho(i);
+
+function pintarUrl(url) {
+  const span = $('url');
+  span.replaceChildren();
+  const corte = url.indexOf('/');
+  if (corte > 0 && /^[a-z0-9.-]+\.[a-z]{2,}/.test(url)) {
+    span.append(url.slice(0, corte), h('mark', { text: url.slice(corte) }));
+  } else { span.append(url); }
+}
+
+function pintarLista() {
+  const lista = $('lista');
+  lista.replaceChildren();
+  let bloque = null, ol = null;
+  PASOS.forEach((p, i) => {
+    if (p.bloque !== bloque) { bloque = p.bloque; lista.append(h('h2', { text: bloque })); ol = h('ol'); lista.append(ol); }
+    const hecha = hecho(i);
+    const b = h('button', { 'aria-label': `Paso ${i + 1}: ${p.titulo}${hecha ? ' (hecho)' : ''}`, disabled: !desbloqueado(i), onclick: () => irA(i) },
+      h('span', { class: 'num', text: hecha ? '✓' : String(i + 1) }),
+      h('span', { class: 'texto-paso' }, p.titulo, h('small', { text: `≈ ${p.min} min${p.opcional ? ' · opcional' : ''}` })));
+    if (i === actual) b.setAttribute('aria-current', 'step');
+    ol.append(h('li', { class: hecha ? 'hecho' : '' }, b));
+  });
+  lista.append(h('button', { class: 'reiniciar', text: 'Empezar de cero', onclick: () => {
+    if (confirm('Se borra tu progreso y empiezas de nuevo. ¿Seguro?')) { try { localStorage.removeItem(CLAVE); } catch (e) { /* nada */ } location.reload(); }
+  } }));
+}
+
+function pintarMapa() {
+  const mapa = $('mapa');
+  mapa.replaceChildren();
+  FASES.forEach(([nombre, sub], k) => {
+    const pasos = PASOS.filter((p) => p.fase === nombre);
+    const completa = pasos.length > 0 && pasos.every((p) => prog.hechos[p.id]);
+    const enCurso = PASOS[actual].fase === nombre;
+    mapa.append(h('li', { class: enCurso ? 'actual' : completa ? 'hecha' : '', 'aria-current': enCurso ? 'step' : false },
+      h('span', { class: 'num', text: completa && !enCurso ? '✓' : String(k + 1) }),
+      h('span', {}, h('b', { text: nombre }), h('small', { text: sub }))));
+  });
+}
+
+function pintarProgreso() {
+  const hechos = PASOS.filter((p) => prog.hechos[p.id]).length;
+  const quedan = PASOS.filter((p) => !prog.hechos[p.id]).reduce((t, p) => t + p.min, 0);
+  $('contador').textContent = `Paso ${actual + 1} de ${PASOS.length} · quedan ≈ ${quedan} min`;
+  $('relleno').style.width = `${(hechos / PASOS.length) * 100}%`;
+}
+
+function actualizar() { pintarLista(); pintarMapa(); pintarProgreso(); }
+
+function irA(i) {
+  actual = i;
+  const p = PASOS[i];
+  const quePaso = h('section', { class: 'paso-resultado', id: 'que-paso', hidden: true, 'aria-live': 'polite' },
+    h('h3', { text: 'Qué ha pasado' }), h('p'));
+  const siguiente = h('button', { class: 'boton principal', id: 'siguiente', text: 'Siguiente paso', disabled: true,
+    hidden: i === PASOS.length - 1, onclick: () => irA(i + 1) });
+  const saltar = h('button', { class: 'enlace', text: 'Saltar este paso', hidden: !p.opcional, onclick: () => {
+    prog.hechos[p.id] = 'saltado'; guardar(); irA(i + 1);
+  } });
+  const zona = h('div', { class: 'zona', id: 'zona' });
+
+  $('paso').replaceChildren(
+    h('div', { class: 'direccion', id: 'direccion' }, h('span', { class: 'punto', 'aria-hidden': 'true' }), h('span', { class: 'url', id: 'url' })),
+    h('p', { class: 'meta', text: `Paso ${i + 1} de ${PASOS.length} · ≈ ${p.min} min${p.opcional ? ' · opcional' : ''}` }),
+    h('h2', { class: 'titulo', text: p.titulo, tabindex: '-1', id: 'titulo' }),
+    h('dl', { class: 'explica' },
+      h('div', {}, h('dt', { text: 'Qué hacemos' }), h('dd', { text: p.que })),
+      h('div', {}, h('dt', { text: 'Para qué' }), h('dd', { text: p.para }))),
+    zona, quePaso, h('div', { class: 'nav' }, siguiente, saltar));
+  pintarUrl(p.url);
+
+  const mostrarQuePaso = (texto) => {
+    quePaso.querySelector('p').textContent = texto;
+    quePaso.hidden = false;
+    siguiente.disabled = false;
+    saltar.hidden = true;
+  };
+  if (hecho(i) && prog.textos[p.id]) mostrarQuePaso(prog.textos[p.id]);
+  else if (hecho(i)) siguiente.disabled = false;
+
+  p.render({
+    zona,
+    direccion(url, activa) { pintarUrl(url); $('direccion').classList.toggle('activa', Boolean(activa)); },
+    terminar(texto) {
+      prog.hechos[p.id] = true; prog.textos[p.id] = texto; guardar();
+      mostrarQuePaso(texto);
+      actualizar();
+    },
+  });
+  actualizar();
+  window.scrollTo(0, 0);
+  $('titulo').focus({ preventScroll: true });
+}
+
+const primeroPendiente = PASOS.findIndex((p) => !prog.hechos[p.id]);
+irA(primeroPendiente === -1 ? PASOS.length - 1 : primeroPendiente);
+</script>
+</body>
+</html>
